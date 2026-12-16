@@ -16,8 +16,6 @@ This folder has two easy-to-use machine learning web apps built with **Python**,
 ├── DS_1 project/                # CartPulse (Customer Insights)
 │   ├── app.py                   # Python backend & ML models
 │   ├── requirements.txt         # Needed Python packages
-│   ├── data/
-│   │   └── customers.csv        # Sample customer data (40 rows, 20 customers)
 │   ├── static/
 │   │   ├── app.js               # Frontend JavaScript
 │   │   └── styles.css           # Light-mode page styling
@@ -73,8 +71,6 @@ python -m unittest discover -s tests -v
 
 ### Main Endpoints
 - `GET /` — Opens the web dashboard
-- `GET /sample.csv` — Downloads the sample [customers.csv](./DS_1%20project/data/customers.csv) file
-- `GET /api/analysis` — Runs analysis on the sample data
 - `POST /api/analysis` — Runs analysis on your uploaded CSV file (up to 5 MB)
 
 ---

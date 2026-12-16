@@ -111,8 +111,6 @@ h1 span { color: var(--accent); }
 .button-primary { border-color: var(--accent); background: linear-gradient(135deg, #2563eb, #1d4ed8); color: #ffffff; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.22); }
 .button-primary:hover { background: linear-gradient(135deg, #1d4ed8, #1e40af); }
 .button-primary:disabled { opacity: .65; cursor: wait; }
-.sample-link { color: var(--accent); font-size: 10px; font-weight: 600; text-decoration: none; white-space: nowrap; }
-.sample-link:hover { text-decoration: underline; }
 .file-name { min-height: 13px; margin: 5px 0 0 58px; color: var(--muted); font-size: 10px; }
 
 .status-message { margin: 10px 0; padding: 11px 14px; border-radius: 8px; font-size: 12px; }
@@ -239,7 +237,6 @@ tbody tr:last-child td { border-bottom: 0; }
   .upload-copy { min-width: calc(100% - 52px); }
   .upload-copy p { line-height: 1.5; }
   .upload-actions { padding-left: 0; gap: 7px; }
-  .sample-link { width: 100%; }
   .metric-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
   .metric-card { min-height: 105px; padding: 13px; }
   .metric-value { font-size: 21px; }

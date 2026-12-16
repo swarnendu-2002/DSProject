@@ -1,10 +1,10 @@
-from pathlib import Path
 import re
 from urllib.parse import urlparse
 
 import numpy as np
 import pandas as pd
-from flask import Flask, jsonify, render_template, request, send_file
+from flask import Flask, jsonify, render_template, request
+from sklearn.cluster import KMeans
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LinearRegression, LogisticRegression
@@ -12,11 +12,7 @@ from sklearn.model_selection import KFold, cross_val_score
 from sklearn.neighbors import NearestNeighbors
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
-from sklearn.cluster import KMeans
 
-
-ROOT = Path(__file__).resolve().parent
-DATA_FILE = ROOT / "data" / "customers.csv"
 
 REQUIRED_COLUMNS = {
     "customer_id",
@@ -82,6 +78,16 @@ def _normalize_column_name(column):
     return COLUMN_ALIASES.get(compact, normalized)
 
 
+def _numeric_scaler():
+    """Return a shared median-imputation and standardization pipeline."""
+    return Pipeline(
+        [
+            ("imputer", SimpleImputer(strategy="median")),
+            ("scaler", StandardScaler()),
+        ]
+    )
+
+
 @app.after_request
 def allow_local_live_server(response):
     origin = request.headers.get("Origin")
@@ -107,10 +113,12 @@ def allow_local_live_server(response):
     return response
 
 
-def read_dataset(file_storage=None):
-    source = file_storage if file_storage is not None else DATA_FILE
+def read_dataset(file_storage):
+    if file_storage is None or not file_storage.filename:
+        raise ValueError("Choose a CSV file to upload.")
+
     try:
-        frame = pd.read_csv(source, sep=None, engine="python", encoding="utf-8-sig")
+        frame = pd.read_csv(file_storage, sep=None, engine="python", encoding="utf-8-sig")
     except (UnicodeDecodeError, pd.errors.ParserError, pd.errors.EmptyDataError) as error:
         raise ValueError("The uploaded file could not be read as a CSV.") from error
 
@@ -128,8 +136,7 @@ def read_dataset(file_storage=None):
         raise ValueError(
             "CSV columns do not match the expected customer dataset. "
             f"Missing: {', '.join(missing_columns)}. "
-            f"Found: {found_columns}. "
-            "Use the sample CSV as a template."
+            f"Found: {found_columns}."
         )
     if frame.empty:
         raise ValueError("The CSV must contain at least one data row.")
@@ -211,10 +218,20 @@ def _customer_features(frame):
     return profiles
 
 
-def _recommendations(frame, profiles, profile_index, profile_transformer):
+def _recommendations(frame, profiles, profile_index):
     if len(profiles) < 2:
         return []
 
+    profile_transformer = ColumnTransformer(
+        [
+            ("numeric", _numeric_scaler(), NUMERIC_FEATURES),
+            (
+                "categorical",
+                OneHotEncoder(handle_unknown="ignore"),
+                CUSTOMER_CATEGORICAL_FEATURES,
+            ),
+        ]
+    )
     feature_columns = NUMERIC_FEATURES + CUSTOMER_CATEGORICAL_FEATURES
     encoded_profiles = profile_transformer.fit_transform(profiles[feature_columns])
     neighbors_count = min(6, len(profiles))
@@ -282,18 +299,15 @@ def _recommendations(frame, profiles, profile_index, profile_transformer):
             for row in popular.itertuples(index=False)
         ]
 
-    ranked = []
-    for entry in product_scores.values():
-        ranked.append(
-            {
-                "product_id": str(entry["product_id"]),
-                "product_name": str(entry["product_name"]),
-                "category": str(entry["category"]),
-                "rating": _json_number(
-                    entry["weighted_rating"] / entry["weight"]
-                ),
-            }
-        )
+    ranked = [
+        {
+            "product_id": str(entry["product_id"]),
+            "product_name": str(entry["product_name"]),
+            "category": str(entry["category"]),
+            "rating": _json_number(entry["weighted_rating"] / entry["weight"]),
+        }
+        for entry in product_scores.values()
+    ]
     return sorted(ranked, key=lambda item: item["rating"] or 0, reverse=True)[:3]
 
 
@@ -307,8 +321,7 @@ def analyze(frame, cleaning, selected_customer_id=None):
     customer_x = profiles[NUMERIC_FEATURES]
     spending_model = Pipeline(
         [
-            ("imputer", SimpleImputer(strategy="median")),
-            ("scaler", StandardScaler()),
+            ("numeric", _numeric_scaler()),
             ("regressor", LinearRegression()),
         ]
     )
@@ -319,8 +332,7 @@ def analyze(frame, cleaning, selected_customer_id=None):
     cluster_count = min(3, customer_count)
     segment_model = Pipeline(
         [
-            ("imputer", SimpleImputer(strategy="median")),
-            ("scaler", StandardScaler()),
+            ("numeric", _numeric_scaler()),
             ("clusterer", KMeans(n_clusters=cluster_count, random_state=42, n_init=10)),
         ]
     )
@@ -330,28 +342,19 @@ def analyze(frame, cleaning, selected_customer_id=None):
     ].mean()
     ordered_clusters = list(cluster_spend.sort_values().index)
     tier_names = ["Occasional", "Regular", "Premium"]
-    tier_map = {}
-    for rank, cluster in enumerate(ordered_clusters):
-        tier_position = (
+    tier_map = {
+        cluster: tier_names[
             round(rank * (len(tier_names) - 1) / (len(ordered_clusters) - 1))
             if len(ordered_clusters) > 1
             else 0
-        )
-        tier_map[cluster] = tier_names[tier_position]
+        ]
+        for rank, cluster in enumerate(ordered_clusters)
+    }
     profiles["segment"] = [tier_map[label] for label in cluster_labels]
 
     row_transformer = ColumnTransformer(
         [
-            (
-                "numeric",
-                Pipeline(
-                    [
-                        ("imputer", SimpleImputer(strategy="median")),
-                        ("scaler", StandardScaler()),
-                    ]
-                ),
-                NUMERIC_FEATURES,
-            ),
+            ("numeric", _numeric_scaler(), NUMERIC_FEATURES),
             (
                 "categorical",
                 Pipeline(
@@ -375,32 +378,8 @@ def analyze(frame, cleaning, selected_customer_id=None):
     )
     purchase_model.fit(frame[NUMERIC_FEATURES + CATEGORICAL_FEATURES], frame["purchase"])
 
-    profile_transformer = ColumnTransformer(
-        [
-            (
-                "numeric",
-                Pipeline(
-                    [
-                        ("imputer", SimpleImputer(strategy="median")),
-                        ("scaler", StandardScaler()),
-                    ]
-                ),
-                NUMERIC_FEATURES,
-            ),
-            (
-                "categorical",
-                OneHotEncoder(handle_unknown="ignore"),
-                CUSTOMER_CATEGORICAL_FEATURES,
-            ),
-        ]
-    )
-    profile_transformer.fit(
-        profiles[NUMERIC_FEATURES + CUSTOMER_CATEGORICAL_FEATURES]
-    )
     purchase_input = profiles[NUMERIC_FEATURES].copy()
-    purchase_input["product_category"] = profiles["product_category"] = profiles[
-        "customer_id"
-    ].map(
+    purchase_input["product_category"] = profiles["customer_id"].map(
         frame.groupby("customer_id")["product_category"].apply(_mode)
     )
     purchase_input["gender"] = profiles["gender"]
@@ -463,7 +442,7 @@ def analyze(frame, cleaning, selected_customer_id=None):
         .agg(revenue=("purchase_amount", "sum"), purchases=("purchase", "sum"))
         .sort_values("revenue", ascending=False)
     )
-    monthly_or_category = [
+    categories = [
         {
             "label": str(category),
             "revenue": _json_number(row.revenue),
@@ -497,7 +476,7 @@ def analyze(frame, cleaning, selected_customer_id=None):
             "spending_training_customers": customer_count,
             "purchase_training_interactions": int(len(frame)),
         },
-        "categories": monthly_or_category,
+        "categories": categories,
         "sales_trend": sales_trend,
         "customers": customer_rows,
         "selected_customer": {
@@ -507,9 +486,7 @@ def analyze(frame, cleaning, selected_customer_id=None):
                 selected["purchase_probability"] * 100, 1
             ),
             "segment": str(selected["segment"]),
-            "recommendations": _recommendations(
-                frame, profiles, selected_index, profile_transformer
-            ),
+            "recommendations": _recommendations(frame, profiles, selected_index),
         },
     }
 
@@ -519,28 +496,11 @@ def home():
     return render_template("index.html")
 
 
-@app.get("/sample.csv")
-def sample_csv():
-    return send_file(DATA_FILE, mimetype="text/csv", as_attachment=True, download_name="customers.csv")
-
-
-@app.get("/api/analysis")
-def get_analysis():
-    return _analysis_response(None, request.args.get("customer_id"))
-
-
 @app.post("/api/analysis")
 def upload_analysis():
-    uploaded_file = request.files.get("file")
-    if uploaded_file is None or not uploaded_file.filename:
-        return jsonify({"error": "Choose a CSV file to upload."}), 400
-    return _analysis_response(uploaded_file, request.form.get("customer_id"))
-
-
-def _analysis_response(file_storage, selected_customer_id):
     try:
-        frame, cleaning = read_dataset(file_storage)
-        return jsonify(analyze(frame, cleaning, selected_customer_id))
+        frame, cleaning = read_dataset(request.files.get("file"))
+        return jsonify(analyze(frame, cleaning, request.form.get("customer_id")))
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
 

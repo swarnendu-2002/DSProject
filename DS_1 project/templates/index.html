@@ -42,13 +42,12 @@
         <div class="upload-icon" aria-hidden="true">↥</div>
         <div class="upload-copy">
           <h2 id="upload-title">Explore your customer data</h2>
-          <p>Upload a CSV to refresh the dashboard, or start with the sample dataset.</p>
+          <p>Upload a customer interaction CSV to run predictions, segments, and recommendations.</p>
         </div>
         <form id="upload-form" class="upload-actions">
           <label class="file-button" for="csv-file">Choose CSV</label>
           <input id="csv-file" type="file" accept=".csv,text/csv">
           <button class="button button-primary" type="submit">Analyze data <span aria-hidden="true">→</span></button>
-          <a class="sample-link" id="sample-download" href="/sample.csv">Download sample CSV</a>
         </form>
       </section>
       <p class="file-name" id="file-name" aria-live="polite"></p>
@@ -59,7 +58,7 @@
           <p class="eyebrow">AT A GLANCE</p>
           <h2>Your customer snapshot</h2>
         </div>
-        <span class="data-caption" id="data-caption">Sample dataset</span>
+        <span class="data-caption" id="data-caption">No dataset loaded</span>
       </section>
       <section class="metric-grid" aria-label="Customer and sales metrics">
         <article class="metric-card">
@@ -93,7 +92,7 @@
             </div>
             <label class="select-wrap">
               <span class="sr-only">Choose a customer</span>
-              <select id="customer-select" aria-label="Choose a customer"></select>
+              <select id="customer-select" aria-label="Choose a customer" disabled></select>
               <span class="select-chevron" aria-hidden="true">⌄</span>
             </label>
           </div>

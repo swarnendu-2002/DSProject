@@ -200,7 +200,6 @@
     $("#records-stat").textContent = number(report.sampled_records);
     $("#best-f1-stat").textContent = percent(report.best_f1);
     $("#best-model-stat").textContent = `${report.best_model} · attack-class F1`;
-    $("#models-stat").innerHTML = `03 <span class="stat-sub">classifiers</span>`;
     $("#results-description").textContent = `${number(report.test_records)} held-out test records · ${number(report.sampled_records)} sampled records total`;
     $("#prediction-model-label").innerHTML = `<span class="tiny-shield">◆</span> Best model: ${escapeHtml(report.best_model)}`;
 
@@ -249,6 +248,7 @@
       input.name = feature.name;
       input.autocomplete = "off";
       input.placeholder = feature.kind === "numeric" ? "Enter a number" : "Enter a category";
+      wrapper.append(label, input);
       if (feature.kind === "numeric") {
         input.type = "number";
         input.step = "any";
@@ -264,12 +264,9 @@
             datalist.append(option);
           }
           input.setAttribute("list", listId);
-          wrapper.append(label, input, datalist);
-          grid.append(wrapper);
-          continue;
+          wrapper.append(datalist);
         }
       }
-      wrapper.append(label, input);
       grid.append(wrapper);
     }
     $("#prediction-empty").classList.add("hidden");
@@ -279,7 +276,6 @@
   async function train() {
     if (!state.file || !elements.target.value) return;
     setTrainingBusy(true, "Sampling rows, splitting the data, and building preprocessing pipelines…");
-    elements.train.querySelector(".button-label").textContent = "Training models…";
     $("#result-status").innerHTML = '<span class="status-dot"></span> Training in progress';
     try {
       const body = new FormData();
@@ -359,7 +355,7 @@
     window.setTimeout(() => {
       const output = $("#prediction-output");
       output.className = "prediction-output empty-output";
-      output.innerHTML = '<div class="output-shield">◇</div><strong>Waiting for input</strong><p>Submit a network record to see the classifier\\u0027s prediction.</p>';
+      output.innerHTML = '<div class="output-shield">◇</div><strong>Waiting for input</strong><p>Submit a network record to see the classifier\'s prediction.</p>';
     }, 0);
   });
   document.querySelectorAll(".nav-link").forEach((link) => link.addEventListener("click", () => {

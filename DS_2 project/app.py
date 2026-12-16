@@ -118,7 +118,6 @@ def target_options(frame: pd.DataFrame) -> tuple[list[dict[str, Any]], str | Non
             },
         })
         seen.add(column)
-    options = [option for option in options if option["name"] in seen]
     preferred = next((name for name in ("label", "attack_cat") if name in seen), None)
     return options, preferred
 
@@ -153,7 +152,7 @@ def build_feature_frame(
         features = features.drop(columns=all_missing)
         numeric_columns = [column for column in numeric_columns if column not in all_missing]
         categorical_columns = [column for column in categorical_columns if column not in all_missing]
-    if features.empty or not features.columns.size:
+    if features.empty:
         raise ValueError("No usable feature columns remain after cleaning missing values.")
     return features, numeric_columns, categorical_columns
 
@@ -261,7 +260,6 @@ def home():
 
 
 @app.get("/<path:filename>")
-@app.get("/assets/<path:filename>")
 def assets(filename: str):
     if filename not in {"style.css", "script.js"}:
         return jsonify(error="Asset not found."), 404
@@ -345,8 +343,6 @@ def train_models():
             )
 
         features, numeric_columns, categorical_columns = build_feature_frame(frame, target)
-        if len(features) != len(y):
-            raise ValueError("Some feature rows could not be aligned with the selected target.")
         X_train, X_test, y_train, y_test = train_test_split(
             features,
             y,
@@ -421,7 +417,7 @@ def train_models():
                 "cv_f1_std": float(cv_results["std_test_score"][best_index]),
                 "cv_f1_folds": fold_scores,
                 "best_params": {
-                    key.removeprefix("classifier__"): json_safe(value)
+                    key.removeprefix("classifier__"): value
                     for key, value in search.best_params_.items()
                 },
                 "accuracy": float(accuracy_score(y_test, predictions)),
@@ -429,7 +425,7 @@ def train_models():
                 "recall": float(recall_score(y_test, predictions, zero_division=0)),
                 "f1": float(f1_score(y_test, predictions, zero_division=0)),
                 "confusion_matrix": confusion_matrix(y_test, predictions, labels=[0, 1]).tolist(),
-                "classification_report": json_safe(class_report),
+                "classification_report": class_report,
             })
             tuned_models[name] = model
 

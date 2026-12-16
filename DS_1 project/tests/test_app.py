@@ -1,8 +1,21 @@
 import io
 import unittest
-from pathlib import Path
 
 from app import app
+
+
+TEST_CSV = (
+    "customer_id,age,gender,region,product_id,product_name,product_category,"
+    "browsing_minutes,pages_viewed,rating,purchase_count,purchase_amount,purchase,purchase_date\n"
+    "C1001,24,Female,North,P101,Everyday Backpack,Bags,18,7,4.6,3,68,1,2025-01-08\n"
+    "C1001,24,Female,North,P202,Wireless Earbuds,Electronics,9,4,4.1,3,0,0,2025-01-08\n"
+    "C1002,42,Male,West,P305,Trail Running Shoes,Footwear,27,11,4.8,19,124,1,2025-02-14\n"
+    "C1002,42,Male,West,P410,Insulated Bottle,Home,12,5,4.3,19,32,1,2025-02-14\n"
+    "C1003,31,Female,East,P512,Soft Knit Sweater,Clothing,14,6,3.9,8,0,0,2025-03-21\n"
+    "C1003,31,Female,East,P101,Everyday Backpack,Bags,21,9,4.5,8,72,1,2025-03-21\n"
+    "C1008,45,Female,South,P512,Soft Knit Sweater,Clothing,24,10,4.6,22,74,1,2025-04-25\n"
+    "C1008,45,Female,South,P704,Canvas Tote,Bags,19,8,4.4,22,36,1,2025-05-25\n"
+).encode("utf-8")
 
 
 class DashboardApiTests(unittest.TestCase):
@@ -10,26 +23,17 @@ class DashboardApiTests(unittest.TestCase):
         app.config["TESTING"] = True
         self.client = app.test_client()
 
-    def test_default_analysis_returns_predictions_and_segments(self):
-        response = self.client.get("/api/analysis")
+    def test_upload_required_returns_error_when_missing_file(self):
+        response = self.client.post("/api/analysis", data={}, content_type="multipart/form-data")
 
-        self.assertEqual(response.status_code, 200)
-        result = response.get_json()
-        self.assertGreater(result["overview"]["customer_count"], 2)
-        self.assertIn("predicted_spending", result["selected_customer"])
-        self.assertIn(
-            result["selected_customer"]["segment"],
-            {"Premium", "Regular", "Occasional"},
-        )
-        self.assertIn("recommendations", result["selected_customer"])
-        self.assertEqual(len(result["sales_trend"]), 5)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Choose a CSV file", response.get_json()["error"])
 
-    def test_uploaded_csv_returns_selected_customer_analysis(self):
-        sample_path = Path(__file__).resolve().parents[1] / "data" / "customers.csv"
+    def test_uploaded_csv_returns_predictions_segments_and_selected_customer(self):
         response = self.client.post(
             "/api/analysis",
             data={
-                "file": (io.BytesIO(sample_path.read_bytes()), "customers.csv"),
+                "file": (io.BytesIO(TEST_CSV), "customers.csv"),
                 "customer_id": "C1008",
             },
             content_type="multipart/form-data",
@@ -37,13 +41,27 @@ class DashboardApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         result = response.get_json()
+        self.assertEqual(result["overview"]["customer_count"], 4)
         self.assertEqual(result["selected_customer"]["customer_id"], "C1008")
+        self.assertIn("predicted_spending", result["selected_customer"])
+        self.assertIn(
+            result["selected_customer"]["segment"],
+            {"Premium", "Regular", "Occasional"},
+        )
         self.assertGreaterEqual(
             len(result["selected_customer"]["recommendations"]), 1
         )
+        self.assertEqual(len(result["sales_trend"]), 5)
 
     def test_unknown_customer_returns_clear_error(self):
-        response = self.client.get("/api/analysis?customer_id=unknown")
+        response = self.client.post(
+            "/api/analysis",
+            data={
+                "file": (io.BytesIO(TEST_CSV), "customers.csv"),
+                "customer_id": "unknown",
+            },
+            content_type="multipart/form-data",
+        )
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("was not found", response.get_json()["error"])
@@ -60,8 +78,7 @@ class DashboardApiTests(unittest.TestCase):
         self.assertIn("Found: customer_id, age", response.get_json()["error"])
 
     def test_upload_accepts_human_readable_headers_and_semicolon_delimiter(self):
-        sample_path = Path(__file__).resolve().parents[1] / "data" / "customers.csv"
-        sample = sample_path.read_text(encoding="utf-8-sig")
+        sample = TEST_CSV.decode("utf-8")
         lines = sample.splitlines()
         headers = [
             "Customer ID" if column == "customer_id" else column.replace("_", " ").title()
@@ -77,7 +94,7 @@ class DashboardApiTests(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 200, response.get_json())
-        self.assertEqual(response.get_json()["overview"]["customer_count"], 20)
+        self.assertEqual(response.get_json()["overview"]["customer_count"], 4)
 
     def test_upload_cleans_missing_values_and_duplicate_rows(self):
         csv_data = (
@@ -101,13 +118,6 @@ class DashboardApiTests(unittest.TestCase):
         self.assertEqual(overview["missing_values_cleaned"], 1)
         self.assertEqual(overview["interaction_count"], 4)
 
-    def test_sample_csv_is_downloadable(self):
-        response = self.client.get("/sample.csv")
-
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(b"customer_id", response.data)
-        response.close()
-
     def test_dashboard_renders_frontend(self):
         response = self.client.get("/")
 
@@ -117,8 +127,10 @@ class DashboardApiTests(unittest.TestCase):
         self.assertIn(b'src="/static/app.js"', response.data)
 
     def test_live_server_origin_can_call_api(self):
-        response = self.client.get(
+        response = self.client.post(
             "/api/analysis",
+            data={"file": (io.BytesIO(TEST_CSV), "customers.csv")},
+            content_type="multipart/form-data",
             headers={"Origin": "http://127.0.0.1:5500"},
         )
 
@@ -129,8 +141,10 @@ class DashboardApiTests(unittest.TestCase):
         )
 
     def test_unrelated_origin_is_not_allowed(self):
-        response = self.client.get(
+        response = self.client.post(
             "/api/analysis",
+            data={"file": (io.BytesIO(TEST_CSV), "customers.csv")},
+            content_type="multipart/form-data",
             headers={"Origin": "https://example.com"},
         )
 

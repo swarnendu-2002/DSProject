@@ -15,14 +15,12 @@ const uploadButton = uploadForm.querySelector("button");
 const customerSelect = document.querySelector("#customer-select");
 const statusMessage = document.querySelector("#status-message");
 let currentFile = null;
-let currentSource = "Sample dataset";
+let currentSource = "No dataset loaded";
 let requestNumber = 0;
 
 function apiUrl(path) {
   return `${apiBaseUrl}${path}`;
 }
-
-document.querySelector("#sample-download").href = apiUrl("/sample.csv");
 
 function showStatus(message, kind) {
   statusMessage.textContent = message;
@@ -171,7 +169,6 @@ function renderDashboard(data) {
   setText("#purchase-rate", `${overview.purchase_rate}%`);
   setText("#average-rating", `${overview.average_rating} / 5`);
 
-  const previousSelection = customerSelect.value;
   customerSelect.replaceChildren();
   data.customers.forEach((customer) => {
     const option = document.createElement("option");
@@ -179,10 +176,8 @@ function renderDashboard(data) {
     option.textContent = customer.customer_id;
     customerSelect.append(option);
   });
-  const desiredSelection = data.customers.some((item) => item.customer_id === selected.customer_id)
-    ? selected.customer_id
-    : previousSelection;
-  customerSelect.value = desiredSelection || selected.customer_id;
+  customerSelect.disabled = data.customers.length === 0;
+  customerSelect.value = selected.customer_id;
 
   setText("#customer-name", selected.customer_id);
   setText("#customer-avatar", selected.customer_id.slice(0, 1).toUpperCase());
@@ -207,21 +202,16 @@ function renderDashboard(data) {
 }
 
 async function loadAnalysis(customerId) {
+  if (!currentFile) return;
   const thisRequest = ++requestNumber;
   uploadButton.disabled = true;
   uploadButton.textContent = "Analyzing…";
   hideStatus();
   try {
-    let response;
-    if (currentFile) {
-      const body = new FormData();
-      body.append("file", currentFile);
-      if (customerId) body.append("customer_id", customerId);
-      response = await fetch(apiUrl("/api/analysis"), { method: "POST", body });
-    } else {
-      const query = customerId ? `?customer_id=${encodeURIComponent(customerId)}` : "";
-      response = await fetch(apiUrl(`/api/analysis${query}`));
-    }
+    const body = new FormData();
+    body.append("file", currentFile);
+    if (customerId) body.append("customer_id", customerId);
+    const response = await fetch(apiUrl("/api/analysis"), { method: "POST", body });
     const result = await response.json();
     if (thisRequest !== requestNumber) return;
     if (!response.ok) throw new Error(result.error || "Unable to analyze this dataset.");
@@ -251,7 +241,7 @@ uploadForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const file = fileInput.files[0];
   if (!file) {
-    showStatus("Choose a CSV file first, or download the sample CSV to get started.", "error");
+    showStatus("Choose a CSV file first to analyze your customer data.", "error");
     return;
   }
   currentFile = file;
@@ -260,5 +250,3 @@ uploadForm.addEventListener("submit", (event) => {
 });
 
 customerSelect.addEventListener("change", () => loadAnalysis(customerSelect.value));
-
-loadAnalysis();
